@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -195,6 +196,29 @@ func TestSettingsValidation(t *testing.T) {
 	}
 	if code, _ := c.do("POST", "/api/notify/test", ""); code != 400 {
 		t.Fatalf("test with no channels: %d, want 400", code)
+	}
+}
+
+func TestManifestContentType(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	web := t.TempDir()
+	if err := os.WriteFile(filepath.Join(web, "manifest.webmanifest"), []byte(`{"name":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: st, Auth: auth.New(st, false, false), WebDir: web}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/manifest.webmanifest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "application/manifest+json" {
+		t.Fatalf("content type %q", ct)
 	}
 }
 

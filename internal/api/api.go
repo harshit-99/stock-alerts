@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -600,6 +601,8 @@ func (s *Server) devPrice(w http.ResponseWriter, r *http.Request) {
 // --- static frontend ---
 
 func (s *Server) static() http.Handler {
+	// Go doesn't know this extension; browsers expect the manifest MIME type.
+	mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	root, _ := filepath.Abs(s.WebDir)
 	fs := http.FileServer(http.Dir(root))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
