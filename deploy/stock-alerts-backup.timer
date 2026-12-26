@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Stock Alerts backup daily
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

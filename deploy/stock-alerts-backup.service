@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily Stock Alerts database backup
+
+[Service]
+Type=oneshot
+User=stockalerts
+Group=stockalerts
+EnvironmentFile=/etc/stock-alerts/env
+ExecStart=/bin/sh -c 'mkdir -p /var/lib/stock-alerts/backups && /opt/stock-alerts/stock-alerts backup "/var/lib/stock-alerts/backups/stock-alerts-$(date +%%Y%%m%%d-%%H%%M).db" && find /var/lib/stock-alerts/backups -name "stock-alerts-*.db" -mtime +14 -delete'
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/stock-alerts
