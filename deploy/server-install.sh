@@ -107,11 +107,15 @@ systemctl enable stock-alerts >/dev/null
 systemctl restart stock-alerts
 systemctl reload caddy || systemctl restart caddy
 
-sleep 2
-if curl -fsS http://127.0.0.1:8080/healthz >/dev/null; then
-  echo "==> Running at https://$DOMAIN"
-else
-  echo "Service did not start. Recent logs:" >&2
-  journalctl -u stock-alerts -n 30 --no-pager >&2
-  exit 1
-fi
+# Startup takes a few seconds on the small free servers, so poll instead of
+# checking once.
+for _ in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
+    echo "==> Running at https://$DOMAIN"
+    exit 0
+  fi
+  sleep 1
+done
+echo "Service did not start within 30 seconds. Recent logs:" >&2
+journalctl -u stock-alerts -n 30 --no-pager >&2
+exit 1
