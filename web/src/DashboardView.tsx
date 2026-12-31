@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, changePct, formatPrice, timeAgo, type Dashboard, type FeedStatus, type Market, type WatchItem } from './api'
+import { api, changePct, earningsDetail, formatPrice, timeAgo, type Dashboard, type FeedStatus, type Market, type WatchItem } from './api'
 import AddInstrument from './AddInstrument'
 import ChartLink from './ChartLink'
 
@@ -143,6 +143,11 @@ function QuoteRow(props: {
       <td>
         <div>
           <ChartLink item={item} />
+          {item.earnings_tomorrow && (
+            <span className="badge earnings" title={earningsDetail(item.earnings_tomorrow)}>
+              Earnings tomorrow
+            </span>
+          )}
         </div>
         <div className="muted name">{item.name}</div>
       </td>

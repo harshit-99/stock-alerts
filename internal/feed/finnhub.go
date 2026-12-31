@@ -157,3 +157,23 @@ func USStock(symbol, name string) store.Instrument {
 	return store.Instrument{ID: "US:" + symbol, Market: "US", Provider: "finnhub", ProviderKey: symbol,
 		Symbol: symbol, Name: name, Kind: "stock"}
 }
+
+// Earning is one entry in Finnhub's earnings calendar. Hour is "bmo" (before
+// market open), "amc" (after market close), "dmh" (during market hours) or "".
+type Earning struct {
+	Symbol string `json:"symbol"`
+	Date   string `json:"date"`
+	Hour   string `json:"hour"`
+}
+
+// EarningsCalendar returns US earnings dates in [from, to] (YYYY-MM-DD). The
+// free plan covers about a month ahead.
+func (f *Finnhub) EarningsCalendar(ctx context.Context, from, to string) ([]Earning, error) {
+	var res struct {
+		EarningsCalendar []Earning `json:"earningsCalendar"`
+	}
+	if err := f.get(ctx, "/calendar/earnings", url.Values{"from": {from}, "to": {to}}, &res); err != nil {
+		return nil, err
+	}
+	return res.EarningsCalendar, nil
+}

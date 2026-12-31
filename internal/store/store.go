@@ -132,6 +132,24 @@ CREATE TABLE IF NOT EXISTS user_settings (
 	telegram_link_code TEXT
 );
 
+-- Upcoming earnings dates (US date, as published), refreshed from Finnhub.
+CREATE TABLE IF NOT EXISTS earnings (
+	instrument_id TEXT NOT NULL,
+	date          TEXT NOT NULL,
+	hour          TEXT NOT NULL,
+	updated_at    INTEGER NOT NULL,
+	PRIMARY KEY (instrument_id, date)
+);
+
+-- One row per reminder sent, so each user hears about each report once.
+CREATE TABLE IF NOT EXISTS earnings_reminders (
+	user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	instrument_id TEXT NOT NULL,
+	date          TEXT NOT NULL,
+	created_at    INTEGER NOT NULL,
+	PRIMARY KEY (user_id, instrument_id, date)
+);
+
 CREATE TABLE IF NOT EXISTS kv (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL

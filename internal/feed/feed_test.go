@@ -123,6 +123,27 @@ func TestPollerTracksHighWhenMissing(t *testing.T) {
 	}
 }
 
+func TestFinnhubEarningsCalendar(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Path + "?" + r.URL.RawQuery
+		w.Write([]byte(`{"earningsCalendar":[{"date":"2027-01-27","epsActual":null,"epsEstimate":2.6,"hour":"amc","quarter":1,"symbol":"AAPL","year":2027}]}`))
+	}))
+	defer srv.Close()
+	f := NewFinnhub("key")
+	f.BaseURL, f.Gap = srv.URL, 0
+	list, err := f.EarningsCalendar(context.Background(), "2027-01-20", "2027-01-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "/calendar/earnings?from=2027-01-20&to=2027-01-30" {
+		t.Errorf("request %s", gotQuery)
+	}
+	if len(list) != 1 || list[0] != (Earning{Symbol: "AAPL", Date: "2027-01-27", Hour: "amc"}) {
+		t.Fatalf("parsed %+v", list)
+	}
+}
+
 func TestFinnhubQuoteAndSearch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Finnhub-Token") != "key" {

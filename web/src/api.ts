@@ -19,8 +19,25 @@ export interface Quote {
   fetched_at: number
 }
 
+export interface EarningsInfo {
+  date: string
+  hour: string
+}
+
 export interface WatchItem extends Instrument {
   quote: Quote | null
+  earnings_tomorrow?: EarningsInfo
+}
+
+const earningsHour: Record<string, string> = {
+  bmo: 'before the US market opens',
+  amc: 'after the US market closes',
+  dmh: 'during US market hours',
+}
+
+export function earningsDetail(e: EarningsInfo): string {
+  const day = new Date(`${e.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+  return `Reports ${day} (US date), ${earningsHour[e.hour] ?? 'time not announced yet'}`
 }
 
 export interface FeedStatus {

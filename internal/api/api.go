@@ -187,7 +187,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 // --- dashboard and watchlist ---
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	items, err := s.Store.Watchlist(r.Context(), userFrom(r.Context()).ID)
+	items, err := s.Store.Watchlist(r.Context(), userFrom(r.Context()).ID, store.ISTTomorrow(time.Now()))
 	if err != nil {
 		serverErr(w, err)
 		return

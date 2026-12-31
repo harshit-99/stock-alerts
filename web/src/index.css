@@ -333,6 +333,22 @@ a.chart-link:hover {
   margin-left: 0.25rem;
 }
 
+.badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 99px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.badge.earnings {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
 .name {
   font-size: 0.8rem;
   overflow: hidden;

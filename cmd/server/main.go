@@ -20,6 +20,7 @@ import (
 	"stock-alerts/internal/alerts"
 	"stock-alerts/internal/api"
 	"stock-alerts/internal/auth"
+	"stock-alerts/internal/earnings"
 	"stock-alerts/internal/feed"
 	"stock-alerts/internal/notify"
 	"stock-alerts/internal/store"
@@ -271,6 +272,10 @@ func serve(cfg config) error {
 		go p.Run(ctx)
 	}
 	go notifier.Run(ctx)
+	if finnhubClient != nil {
+		es := &earnings.Service{Store: st, Source: finnhubClient, TelegramAvailable: tg != nil, OnQueued: notifier.Wake}
+		go es.Run(ctx)
+	}
 
 	srv := &api.Server{Store: st, Auth: auth.New(st, cfg.CookieSecure, cfg.TrustProxy), Pollers: pollers,
 		Finnhub: finnhubClient, Fake: market, VAPIDPublic: vapidPub, Telegram: tg, Notifier: notifier, WebDir: cfg.WebDir}

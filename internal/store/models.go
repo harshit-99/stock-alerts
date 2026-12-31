@@ -173,16 +173,20 @@ func (s *Store) SaveQuote(ctx context.Context, q Quote) error {
 
 type WatchItem struct {
 	Instrument
-	Quote *Quote `json:"quote"`
+	Quote            *Quote        `json:"quote"`
+	EarningsTomorrow *EarningsInfo `json:"earnings_tomorrow,omitempty"`
 }
 
-func (s *Store) Watchlist(ctx context.Context, userID int64) ([]WatchItem, error) {
+// Watchlist returns the user's stocks with their latest quote, flagging any
+// that report earnings on the date tomorrow.
+func (s *Store) Watchlist(ctx context.Context, userID int64, tomorrow string) ([]WatchItem, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.market, i.provider, i.provider_key, i.symbol, i.name, i.kind,
-			q.price, q.prev_close, q.day_high, q.day_low, q.quote_time, q.fetched_at
+			q.price, q.prev_close, q.day_high, q.day_low, q.quote_time, q.fetched_at, e.date, e.hour
 		FROM watchlist w JOIN instruments i ON i.id = w.instrument_id
 		LEFT JOIN quotes q ON q.instrument_id = i.id
+		LEFT JOIN earnings e ON e.instrument_id = i.id AND e.date = ?
 		WHERE w.user_id = ?
-		ORDER BY i.market, i.kind = 'stock', w.created_at`, userID)
+		ORDER BY i.market, i.kind = 'stock', w.created_at`, tomorrow, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -192,13 +196,17 @@ func (s *Store) Watchlist(ctx context.Context, userID int64) ([]WatchItem, error
 		var it WatchItem
 		var price, pc, hi, lo sql.NullFloat64
 		var qt, fa sql.NullInt64
+		var eDate, eHour sql.NullString
 		if err := rows.Scan(&it.ID, &it.Market, &it.Provider, &it.ProviderKey, &it.Symbol, &it.Name, &it.Kind,
-			&price, &pc, &hi, &lo, &qt, &fa); err != nil {
+			&price, &pc, &hi, &lo, &qt, &fa, &eDate, &eHour); err != nil {
 			return nil, err
 		}
 		if price.Valid {
 			it.Quote = &Quote{InstrumentID: it.ID, Price: price.Float64, PrevClose: pc.Float64, DayHigh: hi.Float64,
 				DayLow: lo.Float64, QuoteTime: qt.Int64, FetchedAt: fa.Int64}
+		}
+		if eDate.Valid {
+			it.EarningsTomorrow = &EarningsInfo{Date: eDate.String, Hour: eHour.String}
 		}
 		out = append(out, it)
 	}
