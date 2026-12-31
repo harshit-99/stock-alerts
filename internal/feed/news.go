@@ -17,6 +17,8 @@ type NewsItem struct {
 	Source      string `json:"source"`
 	URL         string `json:"url"`
 	PublishedAt int64  `json:"published_at"` // Unix milliseconds
+	// Big marks a major event in the last 24 hours (set by the news service).
+	Big bool `json:"big"`
 }
 
 // News returns Upstox articles about one NSE instrument from the past week.

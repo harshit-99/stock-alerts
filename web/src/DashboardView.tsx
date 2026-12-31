@@ -186,7 +186,13 @@ function QuoteRow(props: {
             </>
           )}
           {item.kind === 'stock' && (
-            <button className="small" onClick={() => setShowNews(!showNews)} aria-expanded={showNews} title={`Latest ${item.symbol} news`}>
+            <button
+              className={`small${item.big_news ? ' news-big' : ''}`}
+              onClick={() => setShowNews(!showNews)}
+              aria-expanded={showNews}
+              aria-label={item.big_news ? `${item.symbol} news: big news today` : `${item.symbol} news`}
+              title={item.big_news ? `Big news: ${item.big_news.headline}` : `Latest ${item.symbol} news`}
+            >
               News
             </button>
           )}

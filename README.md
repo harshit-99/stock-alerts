@@ -5,7 +5,7 @@ A private dashboard for Indian and US stocks and indices, with alerts when price
 - **Prices:** Upstox (Indian stocks and indices, plus the S&P 500, Dow Jones and US Tech 100) and Finnhub (US stocks).
 - **Alerts:** a percentage drop from the previous close, today's high or a price you set. An alert fires once per level per trading day (−1%, −2%, −3%… for a 1% rule) and only during market hours.
 - **Rise and target alerts:** the same stepped alerts for rises (from the previous close or your price), and one-time "goes above / below ₹X" targets that switch themselves off after firing.
-- **News:** a News button on each stock shows the latest headlines from the past week (Upstox for Indian stocks, Finnhub for US stocks, filtered to ones that mention the company).
+- **News:** a News button on each stock shows the latest headlines from the past week (Upstox for Indian stocks, Finnhub for US stocks, filtered to ones that mention the company). The button turns yellow when there's big news in the last 24 hours.
 - **Notifications:** web push (works in Chrome on Android, including as an installed app) and optional Telegram, with quiet hours.
 - **Earnings:** US stocks show an "Earnings tomorrow" badge the day before they report (Indian calendar), with a reminder notification from 9 AM IST. Dates come from Finnhub's free earnings calendar; Indian stocks aren't covered.
 - **Charts:** tapping a symbol opens a Google search showing its price chart.
@@ -100,6 +100,7 @@ One Go process runs everything:
 - **Notifier** sends queued notifications with retries and backoff. Delivery is at-least-once, so a crash at the wrong moment can repeat one message.
 - **Feed monitor** notifies you if a feed has failed for 3 minutes during market hours, if a key is rejected, and when it recovers.
 - **Earnings service** reloads the next two weeks of US earnings from Finnhub every 6 hours and queues one reminder per user and report. A unique key on (user, stock, date) stops repeats across restarts.
+- **News scanner** checks every watched stock's news every 30 minutes. A US headline counts as big news when it names a major event (results, guidance, deals, leadership changes, regulators or lawsuits, analyst rating changes, layoffs, breaches, big moves and so on), the company is its subject, and it isn't an opinion piece or a roundup of many stocks. Upstox publishes few articles, so any Upstox article from the last 24 hours counts. The rules live in `internal/news/big.go`, with real headlines as test cases.
 
 ### Known limits
 

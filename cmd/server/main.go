@@ -287,6 +287,9 @@ func serve(cfg config) error {
 	if cfg.UpstoxToken != "" {
 		newsSvc.Upstox = feed.NewUpstox(cfg.UpstoxToken)
 	}
+	if newsSvc.Finnhub != nil || newsSvc.Upstox != nil {
+		go newsSvc.Run(ctx, st)
+	}
 
 	srv := &api.Server{Store: st, Auth: auth.New(st, cfg.CookieSecure, cfg.TrustProxy), News: newsSvc, Pollers: pollers,
 		Finnhub: finnhubClient, Fake: market, VAPIDPublic: vapidPub, Telegram: tg, Notifier: notifier, WebDir: cfg.WebDir}

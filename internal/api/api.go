@@ -189,11 +189,26 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 
 // --- dashboard and watchlist ---
 
+// dashboardItem adds the news highlight, which lives in memory rather than
+// the database, to a watchlist row.
+type dashboardItem struct {
+	store.WatchItem
+	BigNews *news.Highlight `json:"big_news,omitempty"`
+}
+
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	items, err := s.Store.Watchlist(r.Context(), userFrom(r.Context()).ID, store.ISTTomorrow(time.Now()))
+	watch, err := s.Store.Watchlist(r.Context(), userFrom(r.Context()).ID, store.ISTTomorrow(time.Now()))
 	if err != nil {
 		serverErr(w, err)
 		return
+	}
+	items := make([]dashboardItem, 0, len(watch))
+	for _, it := range watch {
+		d := dashboardItem{WatchItem: it}
+		if s.News != nil && it.Kind == "stock" {
+			d.BigNews = s.News.Highlight(it.ID)
+		}
+		items = append(items, d)
 	}
 	feeds := []feed.Status{}
 	for _, name := range []string{"upstox", "finnhub"} {

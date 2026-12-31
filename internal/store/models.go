@@ -218,6 +218,26 @@ func (s *Store) Watchlist(ctx context.Context, userID int64, tomorrow string) ([
 	return out, rows.Err()
 }
 
+// WatchedStocks lists every stock (not index) on anyone's watchlist.
+func (s *Store) WatchedStocks(ctx context.Context) ([]Instrument, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT i.id, i.market, i.provider, i.provider_key, i.symbol, i.name, i.kind
+		FROM watchlist w JOIN instruments i ON i.id = w.instrument_id
+		WHERE i.kind = 'stock' ORDER BY i.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Instrument
+	for rows.Next() {
+		var in Instrument
+		if err := rows.Scan(&in.ID, &in.Market, &in.Provider, &in.ProviderKey, &in.Symbol, &in.Name, &in.Kind); err != nil {
+			return nil, err
+		}
+		out = append(out, in)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) AddToWatchlist(ctx context.Context, userID int64, instrumentID string) (bool, error) {
 	res, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO watchlist(user_id, instrument_id, created_at) VALUES(?, ?, ?)`,
 		userID, instrumentID, Now())

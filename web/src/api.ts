@@ -27,6 +27,7 @@ export interface EarningsInfo {
 export interface WatchItem extends Instrument {
   quote: Quote | null
   earnings_tomorrow?: EarningsInfo
+  big_news?: { count: number; headline: string; published_at: number }
 }
 
 const earningsHour: Record<string, string> = {
@@ -80,6 +81,7 @@ export interface NewsItem {
   source: string
   url: string
   published_at: number
+  big: boolean
 }
 
 export interface NewsResponse {

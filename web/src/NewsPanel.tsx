@@ -25,7 +25,8 @@ export default function NewsPanel({ instrumentId, symbol }: { instrumentId: stri
     <div className="news">
       <ul>
         {data.items.map((n) => (
-          <li key={n.url}>
+          <li key={n.url} className={n.big ? 'big' : ''}>
+            {n.big && <span className="badge news-tag">Big news</span>}
             <a href={n.url} target="_blank" rel="noopener noreferrer">
               {n.headline}
             </a>
