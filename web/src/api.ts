@@ -126,6 +126,23 @@ export function formatPrice(item: { market: Market; kind: string }, v: number): 
   return (item.market === 'US' ? '$' : '₹') + s
 }
 
+// Upstox's names for these differ from what people (and Google) call them.
+const usIndexSearch: Record<string, string> = {
+  'GLOBAL_INDEX|^GSPC': 'S&P 500 index',
+  'GLOBAL_INDEX|^DJI': 'Dow Jones Industrial Average',
+  'GLOBAL_INDEX|IXIX': 'Nasdaq 100 index',
+}
+
+// A Google search for these phrasings shows Google's price chart at the top.
+export function chartSearchUrl(item: { id: string; market: Market; kind: string; symbol: string; name: string }): string {
+  let q: string
+  if (usIndexSearch[item.id]) q = usIndexSearch[item.id]
+  else if (item.kind === 'index') q = `${item.name} index`
+  else if (item.market === 'IN') q = `NSE ${item.symbol} share price`
+  else q = `${item.symbol} stock`
+  return `https://www.google.com/search?q=${encodeURIComponent(q)}`
+}
+
 export function changePct(q: Quote | null): number | null {
   if (!q || q.prev_close <= 0) return null
   return ((q.price - q.prev_close) / q.prev_close) * 100

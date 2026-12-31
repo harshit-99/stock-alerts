@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, baselineLabel, type Baseline, type Dashboard, type Rule, type WatchItem } from './api'
+import ChartLink from './ChartLink'
 
 interface Draft {
   drop_pct: string
@@ -198,7 +199,7 @@ function RuleRow({ rule, onChanged }: { rule: Rule; onChanged: () => void }) {
         }}
       >
         <div className="rule-name">
-          <span className="sym">{rule.symbol}</span>
+          <ChartLink item={{ ...rule, id: rule.instrument_id }} />
           <span className="tag">{rule.market === 'IN' ? 'India' : 'US'}</span>
         </div>
         <div className="fields">

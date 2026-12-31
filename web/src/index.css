@@ -317,6 +317,22 @@ label.check input {
   font-weight: 600;
 }
 
+a.chart-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.chart-link:hover {
+  text-decoration: underline;
+}
+
+.chart-link .ext {
+  color: var(--muted);
+  font-size: 0.75em;
+  font-weight: 400;
+  margin-left: 0.25rem;
+}
+
 .name {
   font-size: 0.8rem;
   overflow: hidden;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, changePct, formatPrice, timeAgo, type Dashboard, type FeedStatus, type Market, type WatchItem } from './api'
 import AddInstrument from './AddInstrument'
+import ChartLink from './ChartLink'
 
 const REFRESH_MS = 5000
 
@@ -140,7 +141,9 @@ function QuoteRow(props: {
   return (
     <tr>
       <td>
-        <div className="sym">{item.symbol}</div>
+        <div>
+          <ChartLink item={item} />
+        </div>
         <div className="muted name">{item.name}</div>
       </td>
       <td className="num">{q ? formatPrice(item, q.price) : '—'}</td>
