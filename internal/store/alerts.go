@@ -28,9 +28,13 @@ type NewAlert struct {
 	Level         int
 	Price         float64
 	BaselinePrice float64
-	DropPct       float64
-	Title         string
-	Body          string
+	// MovePct is the size of the move (stored in the drop_pct column).
+	MovePct float64
+	Title   string
+	Body    string
+	// DisableRule switches the rule off in the same transaction, for
+	// one-time price targets.
+	DisableRule bool
 }
 
 type DeliveryOptions struct {
@@ -59,7 +63,7 @@ func (s *Store) RecordAlert(ctx context.Context, a NewAlert, opts DeliveryOption
 	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO alerts(user_id, rule_id, rule_version, instrument_id, trading_day, level,
 			price, baseline_price, drop_pct, title, body, created_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.UserID, a.RuleID, a.RuleVersion, a.InstrumentID, a.TradingDay, a.Level, a.Price, a.BaselinePrice, a.DropPct, a.Title, a.Body, Now())
+		a.UserID, a.RuleID, a.RuleVersion, a.InstrumentID, a.TradingDay, a.Level, a.Price, a.BaselinePrice, a.MovePct, a.Title, a.Body, Now())
 	if err != nil {
 		return false, err
 	}
@@ -69,6 +73,12 @@ func (s *Store) RecordAlert(ctx context.Context, a NewAlert, opts DeliveryOption
 	alertID, err := res.LastInsertId()
 	if err != nil {
 		return false, err
+	}
+	if a.DisableRule {
+		// Matching the version leaves the rule alone if it was edited meanwhile.
+		if _, err := tx.ExecContext(ctx, `UPDATE rules SET enabled = 0 WHERE id = ? AND version = ?`, a.RuleID, a.RuleVersion); err != nil {
+			return false, err
+		}
 	}
 	if _, err := enqueueTx(ctx, tx, a.UserID, &alertID, a.Title, a.Body, opts); err != nil {
 		return false, err

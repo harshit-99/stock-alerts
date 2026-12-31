@@ -29,11 +29,16 @@ type Quote struct {
 	FetchedAt    int64   `json:"fetched_at"`
 }
 
+// Rule describes when to alert. In "percent" mode it alerts at every Pct step
+// of movement in Direction from Baseline; in "price" mode it alerts once when
+// the price crosses RefPrice in Direction, then switches itself off.
 type Rule struct {
 	ID           int64    `json:"id"`
 	UserID       int64    `json:"-"`
 	InstrumentID string   `json:"instrument_id"`
-	DropPct      float64  `json:"drop_pct"`
+	Direction    string   `json:"direction"`
+	Mode         string   `json:"mode"`
+	Pct          float64  `json:"pct"`
 	Baseline     string   `json:"baseline"`
 	RefPrice     *float64 `json:"ref_price"`
 	Enabled      bool     `json:"enabled"`
@@ -249,9 +254,10 @@ type RuleView struct {
 	Kind   string `json:"kind"`
 }
 
+const ruleColumns = `r.id, r.user_id, r.instrument_id, r.direction, r.mode, r.drop_pct, r.baseline, r.ref_price, r.enabled, r.version`
+
 func (s *Store) Rules(ctx context.Context, userID int64) ([]RuleView, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.id, r.user_id, r.instrument_id, r.drop_pct, r.baseline, r.ref_price, r.enabled, r.version,
-			i.symbol, i.name, i.market, i.kind
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+ruleColumns+`, i.symbol, i.name, i.market, i.kind
 		FROM rules r JOIN instruments i ON i.id = r.instrument_id
 		WHERE r.user_id = ? ORDER BY i.market, i.kind = 'stock', i.symbol, r.id`, userID)
 	if err != nil {
@@ -270,8 +276,7 @@ func (s *Store) Rules(ctx context.Context, userID int64) ([]RuleView, error) {
 }
 
 func (s *Store) EnabledRulesFor(ctx context.Context, instrumentID string) ([]Rule, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, user_id, instrument_id, drop_pct, baseline, ref_price, enabled, version
-		FROM rules WHERE instrument_id = ? AND enabled = 1`, instrumentID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+ruleColumns+` FROM rules r WHERE r.instrument_id = ? AND r.enabled = 1`, instrumentID)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +295,7 @@ func (s *Store) EnabledRulesFor(ctx context.Context, instrumentID string) ([]Rul
 func scanRule(rows *sql.Rows, r *Rule, extra ...any) error {
 	var ref sql.NullFloat64
 	var enabled int
-	dest := append([]any{&r.ID, &r.UserID, &r.InstrumentID, &r.DropPct, &r.Baseline, &ref, &enabled, &r.Version}, extra...)
+	dest := append([]any{&r.ID, &r.UserID, &r.InstrumentID, &r.Direction, &r.Mode, &r.Pct, &r.Baseline, &ref, &enabled, &r.Version}, extra...)
 	if err := rows.Scan(dest...); err != nil {
 		return err
 	}
@@ -302,9 +307,20 @@ func scanRule(rows *sql.Rows, r *Rule, extra ...any) error {
 	return nil
 }
 
+func withRuleDefaults(r Rule) Rule {
+	if r.Direction == "" {
+		r.Direction = "down"
+	}
+	if r.Mode == "" {
+		r.Mode = "percent"
+	}
+	return r
+}
+
 func (s *Store) CreateRule(ctx context.Context, r Rule) (int64, error) {
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO rules(user_id, instrument_id, drop_pct, baseline, ref_price, enabled, created_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?)`, r.UserID, r.InstrumentID, r.DropPct, r.Baseline, r.RefPrice, boolInt(r.Enabled), Now())
+	r = withRuleDefaults(r)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO rules(user_id, instrument_id, direction, mode, drop_pct, baseline, ref_price, enabled, created_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.UserID, r.InstrumentID, r.Direction, r.Mode, r.Pct, r.Baseline, r.RefPrice, boolInt(r.Enabled), Now())
 	if err != nil {
 		return 0, err
 	}
@@ -312,10 +328,11 @@ func (s *Store) CreateRule(ctx context.Context, r Rule) (int64, error) {
 }
 
 // UpdateRule bumps the version so alert state starts fresh for the new
-// settings instead of comparing against levels from the old threshold.
+// settings, and so turning a fired price target back on re-arms it.
 func (s *Store) UpdateRule(ctx context.Context, r Rule) error {
-	res, err := s.DB.ExecContext(ctx, `UPDATE rules SET drop_pct = ?, baseline = ?, ref_price = ?, enabled = ?, version = version + 1
-		WHERE id = ? AND user_id = ?`, r.DropPct, r.Baseline, r.RefPrice, boolInt(r.Enabled), r.ID, r.UserID)
+	r = withRuleDefaults(r)
+	res, err := s.DB.ExecContext(ctx, `UPDATE rules SET direction = ?, mode = ?, drop_pct = ?, baseline = ?, ref_price = ?, enabled = ?, version = version + 1
+		WHERE id = ? AND user_id = ?`, r.Direction, r.Mode, r.Pct, r.Baseline, r.RefPrice, boolInt(r.Enabled), r.ID, r.UserID)
 	if err != nil {
 		return err
 	}

@@ -64,7 +64,7 @@ func (e *Engine) Evaluate(ctx context.Context, in store.Instrument, q store.Quot
 			continue
 		}
 		if inserted {
-			slog.Info("alert", "user", r.UserID, "instrument", in.ID, "level", a.Level, "drop_pct", a.DropPct)
+			slog.Info("alert", "user", r.UserID, "instrument", in.ID, "direction", r.Direction, "mode", r.Mode, "level", a.Level, "move_pct", a.MovePct)
 			fired = true
 		}
 	}
@@ -73,37 +73,81 @@ func (e *Engine) Evaluate(ctx context.Context, in store.Instrument, q store.Quot
 	}
 }
 
-// Check decides whether a rule has crossed a drop level. Level 1 means one
-// threshold below the baseline, level 2 two thresholds below, and so on.
+// Check decides whether a rule should fire for this quote.
 func Check(r store.Rule, in store.Instrument, q store.Quote) (store.NewAlert, bool) {
+	if q.Price <= 0 {
+		return store.NewAlert{}, false
+	}
+	if r.Mode == "price" {
+		return checkTarget(r, in, q)
+	}
+	return checkMove(r, in, q)
+}
+
+// checkMove handles percent rules. Level 1 is one step from the baseline in
+// the rule's direction, level 2 two steps, and so on.
+func checkMove(r store.Rule, in store.Instrument, q store.Quote) (store.NewAlert, bool) {
+	up := r.Direction == "up"
 	var base float64
 	var baseName string
 	switch r.Baseline {
 	case "prev_close":
 		base, baseName = q.PrevClose, "previous close"
 	case "day_high":
-		base, baseName = q.DayHigh, "today's high"
+		// A rise can never be measured from the day's high.
+		if !up {
+			base, baseName = q.DayHigh, "today's high"
+		}
 	case "fixed":
 		if r.RefPrice != nil {
 			base = *r.RefPrice
 		}
 		baseName = "your price"
 	}
-	if base <= 0 || r.DropPct <= 0 || q.Price <= 0 {
+	if base <= 0 || r.Pct <= 0 {
 		return store.NewAlert{}, false
 	}
-	drop := (base - q.Price) / base * 100
+	move := (base - q.Price) / base * 100
+	arrow, word, step := "▼", "down", "drop"
+	if up {
+		move, arrow, word, step = -move, "▲", "up", "rise"
+	}
 	// The epsilon stops float rounding from hiding an exact threshold hit.
-	level := int(math.Floor(drop/r.DropPct + 1e-9))
+	level := int(math.Floor(move/r.Pct + 1e-9))
 	if level < 1 {
 		return store.NewAlert{}, false
 	}
-	title := fmt.Sprintf("%s ▼ %.2f%%", in.Symbol, drop)
-	body := fmt.Sprintf("%s · down %.2f%% from %s (%s). Alerting every %s%% drop.",
-		FormatPrice(in, q.Price), drop, baseName, FormatPrice(in, base), trimFloat(r.DropPct))
+	title := fmt.Sprintf("%s %s %.2f%%", in.Symbol, arrow, move)
+	body := fmt.Sprintf("%s · %s %.2f%% from %s (%s). Alerting every %s%% %s.",
+		FormatPrice(in, q.Price), word, move, baseName, FormatPrice(in, base), trimFloat(r.Pct), step)
 	return store.NewAlert{
 		UserID: r.UserID, RuleID: r.ID, RuleVersion: r.Version, InstrumentID: in.ID, Level: level,
-		Price: q.Price, BaselinePrice: base, DropPct: math.Round(drop*100) / 100, Title: title, Body: body,
+		Price: q.Price, BaselinePrice: base, MovePct: math.Round(move*100) / 100, Title: title, Body: body,
+	}, true
+}
+
+// checkTarget handles one-time price targets: it fires when the price is at
+// or beyond the target, and the rule then switches itself off.
+func checkTarget(r store.Rule, in store.Instrument, q store.Quote) (store.NewAlert, bool) {
+	if r.RefPrice == nil || *r.RefPrice <= 0 {
+		return store.NewAlert{}, false
+	}
+	target := *r.RefPrice
+	up := r.Direction == "up"
+	if (up && q.Price < target) || (!up && q.Price > target) {
+		return store.NewAlert{}, false
+	}
+	word := "below"
+	if up {
+		word = "above"
+	}
+	title := fmt.Sprintf("%s %s %s", in.Symbol, word, FormatPrice(in, target))
+	body := fmt.Sprintf("Now %s, %s your target of %s. This alert is now off; turn it back on in Alerts to watch again.",
+		FormatPrice(in, q.Price), word, FormatPrice(in, target))
+	return store.NewAlert{
+		UserID: r.UserID, RuleID: r.ID, RuleVersion: r.Version, InstrumentID: in.ID, Level: 1,
+		Price: q.Price, BaselinePrice: target, MovePct: math.Round((q.Price-target)/target*10000) / 100,
+		Title: title, Body: body, DisableRule: true,
 	}, true
 }
 

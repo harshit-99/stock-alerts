@@ -56,9 +56,12 @@ CREATE TABLE IF NOT EXISTS rules (
 	id            INTEGER PRIMARY KEY,
 	user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	instrument_id TEXT NOT NULL REFERENCES instruments(id),
+	-- Step size for percent rules. Named before rise alerts existed.
 	drop_pct      REAL NOT NULL,
 	baseline      TEXT NOT NULL CHECK (baseline IN ('prev_close','day_high','fixed')),
 	ref_price     REAL,
+	direction     TEXT NOT NULL DEFAULT 'down' CHECK (direction IN ('down','up')),
+	mode          TEXT NOT NULL DEFAULT 'percent' CHECK (mode IN ('percent','price')),
 	enabled       INTEGER NOT NULL DEFAULT 1,
 	version       INTEGER NOT NULL DEFAULT 1,
 	created_at    INTEGER NOT NULL
@@ -174,12 +177,39 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
 	// The database holds password hashes and the push signing key.
 	if err := os.Chmod(path, 0o600); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &Store{DB: db}, nil
+}
+
+// Columns added after the first release. CREATE TABLE above already has them
+// for new databases; older ones get them here.
+var addedColumns = []struct{ table, column, def string }{
+	{"rules", "direction", "TEXT NOT NULL DEFAULT 'down' CHECK (direction IN ('down','up'))"},
+	{"rules", "mode", "TEXT NOT NULL DEFAULT 'percent' CHECK (mode IN ('percent','price'))"},
+}
+
+func migrate(db *sql.DB) error {
+	for _, c := range addedColumns {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.column, c.def)); err != nil {
+			return fmt.Errorf("add %s.%s: %w", c.table, c.column, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.DB.Close() }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, changePct, earningsDetail, formatPrice, timeAgo, type Dashboard, type FeedStatus, type Market, type WatchItem } from './api'
 import AddInstrument from './AddInstrument'
 import ChartLink from './ChartLink'
+import NewsPanel from './NewsPanel'
 
 const REFRESH_MS = 5000
 
@@ -134,55 +135,73 @@ function QuoteRow(props: {
   onSimulate: (pct: number) => void
 }) {
   const { item, now, fake } = props
+  const [showNews, setShowNews] = useState(false)
   const q = item.quote
   const pct = changePct(q)
   const dir = pct === null ? '' : pct < 0 ? 'down' : pct > 0 ? 'up' : ''
   const drop = item.kind === 'index' ? -1.5 : -3.5
   return (
-    <tr>
-      <td>
-        <div>
-          <ChartLink item={item} />
-          {item.earnings_tomorrow && (
-            <span className="badge earnings" title={earningsDetail(item.earnings_tomorrow)}>
-              Earnings tomorrow
-            </span>
+    <>
+      <tr className={showNews ? 'has-news' : ''}>
+        <td>
+          <div>
+            <ChartLink item={item} />
+            {item.earnings_tomorrow && (
+              <span className="badge earnings" title={earningsDetail(item.earnings_tomorrow)}>
+                Earnings tomorrow
+              </span>
+            )}
+          </div>
+          <div className="muted name">{item.name}</div>
+        </td>
+        <td className="num">{q ? formatPrice(item, q.price) : '—'}</td>
+        <td className={`num ${dir}`}>
+          {q && pct !== null ? (
+            <>
+              {pct > 0 ? '+' : ''}
+              {pct.toFixed(2)}%
+              <div className="muted small">
+                {q.price - q.prev_close > 0 ? '+' : ''}
+                {formatPrice({ ...item, kind: 'index' }, q.price - q.prev_close)}
+              </div>
+            </>
+          ) : (
+            '—'
           )}
-        </div>
-        <div className="muted name">{item.name}</div>
-      </td>
-      <td className="num">{q ? formatPrice(item, q.price) : '—'}</td>
-      <td className={`num ${dir}`}>
-        {q && pct !== null ? (
-          <>
-            {pct > 0 ? '+' : ''}
-            {pct.toFixed(2)}%
-            <div className="muted small">
-              {q.price - q.prev_close > 0 ? '+' : ''}
-              {formatPrice({ ...item, kind: 'index' }, q.price - q.prev_close)}
-            </div>
-          </>
-        ) : (
-          '—'
-        )}
-      </td>
-      <td className="num hide-sm">{q && q.day_high > 0 ? formatPrice(item, q.day_high) : '—'}</td>
-      <td className="num hide-sm muted small">{q ? timeAgo(q.fetched_at, now) : 'waiting'}</td>
-      <td className="actions">
-        {fake && (
-          <>
-            <button className="small" onClick={() => props.onSimulate(drop)} title="Simulate a drop">
-              {drop}%
+        </td>
+        <td className="num hide-sm">{q && q.day_high > 0 ? formatPrice(item, q.day_high) : '—'}</td>
+        <td className="num hide-sm muted small">{q ? timeAgo(q.fetched_at, now) : 'waiting'}</td>
+        <td className="actions">
+          {fake && (
+            <>
+              <button className="small" onClick={() => props.onSimulate(drop)} title="Simulate a drop">
+                {drop}%
+              </button>
+              <button className="small" onClick={() => props.onSimulate(-drop)} title="Simulate a rise">
+                +{-drop}%
+              </button>
+              <button className="small" onClick={() => props.onSimulate(0)} title="Back to previous close">
+                Reset
+              </button>
+            </>
+          )}
+          {item.kind === 'stock' && (
+            <button className="small" onClick={() => setShowNews(!showNews)} aria-expanded={showNews} title={`Latest ${item.symbol} news`}>
+              News
             </button>
-            <button className="small" onClick={() => props.onSimulate(0)} title="Back to previous close">
-              Reset
-            </button>
-          </>
-        )}
-        <button className="icon" onClick={props.onRemove} aria-label={`Remove ${item.symbol}`} title="Remove">
-          ×
-        </button>
-      </td>
-    </tr>
+          )}
+          <button className="icon" onClick={props.onRemove} aria-label={`Remove ${item.symbol}`} title="Remove">
+            ×
+          </button>
+        </td>
+      </tr>
+      {showNews && (
+        <tr className="news-row">
+          <td colSpan={6}>
+            <NewsPanel instrumentId={item.id} symbol={item.symbol} />
+          </td>
+        </tr>
+      )}
+    </>
   )
 }

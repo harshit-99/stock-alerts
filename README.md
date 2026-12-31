@@ -4,6 +4,8 @@ A private dashboard for Indian and US stocks and indices, with alerts when price
 
 - **Prices:** Upstox (Indian stocks and indices, plus the S&P 500, Dow Jones and US Tech 100) and Finnhub (US stocks).
 - **Alerts:** a percentage drop from the previous close, today's high or a price you set. An alert fires once per level per trading day (−1%, −2%, −3%… for a 1% rule) and only during market hours.
+- **Rise and target alerts:** the same stepped alerts for rises (from the previous close or your price), and one-time "goes above / below ₹X" targets that switch themselves off after firing.
+- **News:** a News button on each stock shows the latest headlines from the past week (Upstox for Indian stocks, Finnhub for US stocks, filtered to ones that mention the company).
 - **Notifications:** web push (works in Chrome on Android, including as an installed app) and optional Telegram, with quiet hours.
 - **Earnings:** US stocks show an "Earnings tomorrow" badge the day before they report (Indian calendar), with a reminder notification from 9 AM IST. Dates come from Finnhub's free earnings calendar; Indian stocks aren't covered.
 - **Charts:** tapping a symbol opens a Google search showing its price chart.
@@ -33,7 +35,7 @@ New accounts start with Nifty 50, Nifty Midcap Select, Nifty Smallcap 50 and the
 
 ### Test alerts any time
 
-Set `FEED_MODE=fake` to simulate prices. Markets count as always open and each dashboard row gets drop buttons, so you can trigger alerts without waiting for a real move.
+Set `FEED_MODE=fake` to simulate prices. Markets count as always open and each dashboard row gets drop and rise buttons, so you can trigger alerts without waiting for a real move. News still uses the real providers if their keys are set.
 
 ### Frontend development
 

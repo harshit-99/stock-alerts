@@ -2,7 +2,9 @@ package alerts
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +34,7 @@ func setup(t *testing.T) (*store.Store, int64, int64) {
 	if err := st.UpsertInstruments(ctx, []store.Instrument{nifty}); err != nil {
 		t.Fatal(err)
 	}
-	ruleID, err := st.CreateRule(ctx, store.Rule{UserID: uid, InstrumentID: nifty.ID, DropPct: 1, Baseline: "prev_close", Enabled: true})
+	ruleID, err := st.CreateRule(ctx, store.Rule{UserID: uid, InstrumentID: nifty.ID, Pct: 1, Baseline: "prev_close", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func count(t *testing.T, st *store.Store, q string) int {
 }
 
 func TestCheckLevels(t *testing.T) {
-	r := store.Rule{ID: 1, UserID: 1, DropPct: 1, Baseline: "prev_close", Version: 1}
+	r := store.Rule{ID: 1, UserID: 1, Pct: 1, Baseline: "prev_close", Version: 1}
 	cases := []struct {
 		price float64
 		level int
@@ -77,13 +79,13 @@ func TestCheckLevels(t *testing.T) {
 func TestCheckBaselines(t *testing.T) {
 	ref := 2000.0
 	q := quote(990, marketTime)
-	if a, ok := Check(store.Rule{DropPct: 1.5, Baseline: "day_high"}, nifty, q); !ok || a.Level != 1 || a.BaselinePrice != 1010 {
+	if a, ok := Check(store.Rule{Pct: 1.5, Baseline: "day_high"}, nifty, q); !ok || a.Level != 1 || a.BaselinePrice != 1010 {
 		t.Errorf("day_high: %+v %v", a, ok)
 	}
-	if a, ok := Check(store.Rule{DropPct: 10, Baseline: "fixed", RefPrice: &ref}, nifty, q); !ok || a.Level != 5 {
+	if a, ok := Check(store.Rule{Pct: 10, Baseline: "fixed", RefPrice: &ref}, nifty, q); !ok || a.Level != 5 {
 		t.Errorf("fixed: %+v %v", a, ok)
 	}
-	if _, ok := Check(store.Rule{DropPct: 1, Baseline: "fixed"}, nifty, q); ok {
+	if _, ok := Check(store.Rule{Pct: 1, Baseline: "fixed"}, nifty, q); ok {
 		t.Error("fixed rule without a price should never fire")
 	}
 }
@@ -169,7 +171,7 @@ func TestEditingRuleResetsState(t *testing.T) {
 	ctx := context.Background()
 	e := &Engine{Store: st, Now: func() time.Time { return marketTime }}
 	e.Evaluate(ctx, nifty, quote(985, marketTime))
-	if err := st.UpdateRule(ctx, store.Rule{ID: ruleID, UserID: uid, DropPct: 0.5, Baseline: "prev_close", Enabled: true}); err != nil {
+	if err := st.UpdateRule(ctx, store.Rule{ID: ruleID, UserID: uid, Pct: 0.5, Baseline: "prev_close", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	e.Evaluate(ctx, nifty, quote(985, marketTime)) // 1.5% is level 3 of the new 0.5% rule
@@ -179,6 +181,93 @@ func TestEditingRuleResetsState(t *testing.T) {
 	}
 	if n := count(t, st, `SELECT COUNT(*) FROM alerts`); n != 2 || level != 3 {
 		t.Fatalf("alerts %d, last level %d; want 2 and 3", n, level)
+	}
+}
+
+func TestRiseLevels(t *testing.T) {
+	ref := 900.0
+	r := store.Rule{ID: 1, UserID: 1, Direction: "up", Mode: "percent", Pct: 2, Baseline: "prev_close", Version: 1}
+	q := quote(1000, marketTime)
+	cases := []struct {
+		price float64
+		level int
+		ok    bool
+	}{{1000, 0, false}, {1019, 0, false}, {1020, 1, true}, {1041, 2, true}, {980, 0, false}}
+	for _, c := range cases {
+		q.Price = c.price
+		a, ok := Check(r, nifty, q)
+		if ok != c.ok || (ok && a.Level != c.level) {
+			t.Errorf("price %v: level %d ok %v, want %d %v", c.price, a.Level, ok, c.level, c.ok)
+		}
+		if ok && !strings.Contains(a.Title, "▲") {
+			t.Errorf("rise title %q", a.Title)
+		}
+	}
+	// Up 10% from a buy price of 900.
+	q.Price = 990
+	if a, ok := Check(store.Rule{Direction: "up", Pct: 10, Baseline: "fixed", RefPrice: &ref}, nifty, q); !ok || a.Level != 1 {
+		t.Errorf("rise from fixed: %+v %v", a, ok)
+	}
+	// A rise from today's high is meaningless and never fires.
+	q.Price, q.DayHigh = 2000, 1000
+	if _, ok := Check(store.Rule{Direction: "up", Pct: 1, Baseline: "day_high"}, nifty, q); ok {
+		t.Error("rise from day high should not fire")
+	}
+}
+
+func TestTargetChecks(t *testing.T) {
+	above, below := 1050.0, 950.0
+	q := quote(1049.99, marketTime)
+	up := store.Rule{Direction: "up", Mode: "price", RefPrice: &above}
+	down := store.Rule{Direction: "down", Mode: "price", RefPrice: &below}
+	if _, ok := Check(up, nifty, q); ok {
+		t.Error("below the target should not fire an above-target rule")
+	}
+	q.Price = 1050
+	a, ok := Check(up, nifty, q)
+	if !ok || !a.DisableRule || a.Title != "NIFTY 50 above 1,050.00" {
+		t.Errorf("above target: %+v %v", a, ok)
+	}
+	if _, ok := Check(down, nifty, q); ok {
+		t.Error("above the target should not fire a below-target rule")
+	}
+	q.Price = 949
+	if a, ok := Check(down, nifty, q); !ok || a.Title != "NIFTY 50 below 950.00" {
+		t.Errorf("below target: %+v %v", a, ok)
+	}
+}
+
+func TestTargetFiresOnceThenRearmsWhenTurnedBackOn(t *testing.T) {
+	st, uid, _ := setup(t)
+	ctx := context.Background()
+	target := 1100.0
+	id, err := st.CreateRule(ctx, store.Rule{UserID: uid, InstrumentID: nifty.ID, Direction: "up", Mode: "price",
+		Baseline: "fixed", RefPrice: &target, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{Store: st, Now: func() time.Time { return marketTime }}
+	e.Evaluate(ctx, nifty, quote(1101, marketTime))
+	e.Evaluate(ctx, nifty, quote(1105, marketTime))
+	next := marketTime.Add(24 * time.Hour)
+	(&Engine{Store: st, Now: func() time.Time { return next }}).Evaluate(ctx, nifty, quote(1110, next))
+	q := fmt.Sprintf(`SELECT COUNT(*) FROM alerts WHERE rule_id = %d`, id)
+	if n := count(t, st, q); n != 1 {
+		t.Fatalf("target alerts %d, want exactly 1", n)
+	}
+	var enabled int
+	st.DB.QueryRow(`SELECT enabled FROM rules WHERE id = ?`, id).Scan(&enabled)
+	if enabled != 0 {
+		t.Fatal("target rule should switch off after firing")
+	}
+	// Turning it back on (an edit) re-arms it.
+	if err := st.UpdateRule(ctx, store.Rule{ID: id, UserID: uid, Direction: "up", Mode: "price", Baseline: "fixed",
+		RefPrice: &target, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	(&Engine{Store: st, Now: func() time.Time { return next }}).Evaluate(ctx, nifty, quote(1110, next))
+	if n := count(t, st, q); n != 2 {
+		t.Fatalf("after re-arming: %d alerts, want 2", n)
 	}
 }
 

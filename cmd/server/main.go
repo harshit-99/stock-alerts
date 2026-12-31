@@ -22,6 +22,7 @@ import (
 	"stock-alerts/internal/auth"
 	"stock-alerts/internal/earnings"
 	"stock-alerts/internal/feed"
+	"stock-alerts/internal/news"
 	"stock-alerts/internal/notify"
 	"stock-alerts/internal/store"
 )
@@ -196,7 +197,7 @@ func seedUser(ctx context.Context, st *store.Store, userID int64) error {
 		if in.Kind == "index" {
 			drop = 1
 		}
-		if _, err := st.CreateRule(ctx, store.Rule{UserID: userID, InstrumentID: id, DropPct: drop,
+		if _, err := st.CreateRule(ctx, store.Rule{UserID: userID, InstrumentID: id, Pct: drop,
 			Baseline: "prev_close", Enabled: true}); err != nil {
 			return err
 		}
@@ -277,7 +278,17 @@ func serve(cfg config) error {
 		go es.Run(ctx)
 	}
 
-	srv := &api.Server{Store: st, Auth: auth.New(st, cfg.CookieSecure, cfg.TrustProxy), Pollers: pollers,
+	// News uses the real providers whenever keys are set, even with simulated
+	// prices. In live mode it shares the price feed's Finnhub rate limiter.
+	newsSvc := &news.Service{Finnhub: finnhubClient}
+	if newsSvc.Finnhub == nil && cfg.FinnhubKey != "" {
+		newsSvc.Finnhub = feed.NewFinnhub(cfg.FinnhubKey)
+	}
+	if cfg.UpstoxToken != "" {
+		newsSvc.Upstox = feed.NewUpstox(cfg.UpstoxToken)
+	}
+
+	srv := &api.Server{Store: st, Auth: auth.New(st, cfg.CookieSecure, cfg.TrustProxy), News: newsSvc, Pollers: pollers,
 		Finnhub: finnhubClient, Fake: market, VAPIDPublic: vapidPub, Telegram: tg, Notifier: notifier, WebDir: cfg.WebDir}
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}

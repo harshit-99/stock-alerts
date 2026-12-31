@@ -349,6 +349,38 @@ a.chart-link:hover {
   color: var(--warn);
 }
 
+.quotes tr.has-news td {
+  border-bottom: none;
+}
+
+.quotes tr.news-row td {
+  padding-top: 0;
+}
+
+.news ul {
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 2px solid var(--line);
+}
+
+.news li + li {
+  margin-top: 0.6rem;
+}
+
+.news a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.news a:hover {
+  text-decoration: underline;
+}
+
+.news > p {
+  margin: 0.4rem 0 0 0.8rem;
+}
+
 .name {
   font-size: 0.8rem;
   overflow: hidden;

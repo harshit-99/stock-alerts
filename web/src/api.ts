@@ -56,10 +56,15 @@ export interface Dashboard {
   server_time: number
 }
 
+export type Direction = 'down' | 'up'
+export type RuleMode = 'percent' | 'price'
+
 export interface Rule {
   id: number
   instrument_id: string
-  drop_pct: number
+  direction: Direction
+  mode: RuleMode
+  pct: number
   baseline: Baseline
   ref_price: number | null
   enabled: boolean
@@ -67,6 +72,20 @@ export interface Rule {
   name: string
   market: Market
   kind: 'index' | 'stock'
+}
+
+export interface NewsItem {
+  headline: string
+  summary: string
+  source: string
+  url: string
+  published_at: number
+}
+
+export interface NewsResponse {
+  items: NewsItem[]
+  source: string
+  available: boolean
 }
 
 export interface AlertItem {

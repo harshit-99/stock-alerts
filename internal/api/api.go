@@ -21,6 +21,7 @@ import (
 
 	"stock-alerts/internal/auth"
 	"stock-alerts/internal/feed"
+	"stock-alerts/internal/news"
 	"stock-alerts/internal/notify"
 	"stock-alerts/internal/store"
 )
@@ -28,6 +29,7 @@ import (
 type Server struct {
 	Store       *store.Store
 	Auth        *auth.Auth
+	News        *news.Service
 	Pollers     map[string]*feed.Poller
 	Finnhub     *feed.Finnhub
 	Fake        *feed.FakeMarket
@@ -68,6 +70,7 @@ func (s *Server) Handler() http.Handler {
 	a("POST /api/telegram/check", s.telegramCheck)
 	a("POST /api/telegram/unlink", s.telegramUnlink)
 	a("POST /api/dev/price", s.devPrice)
+	a("GET /api/news", s.getNews)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 
 	mux.Handle("/", s.static())
@@ -279,7 +282,7 @@ func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if added && body.DefaultAlert {
 		if _, err := s.Store.CreateRule(r.Context(), store.Rule{UserID: u.ID, InstrumentID: in.ID,
-			DropPct: defaultDrop(in.Kind), Baseline: "prev_close", Enabled: true}); err != nil {
+			Pct: defaultDrop(in.Kind), Baseline: "prev_close", Enabled: true}); err != nil {
 			serverErr(w, err)
 			return
 		}
@@ -301,27 +304,64 @@ func (s *Server) removeWatch(w http.ResponseWriter, r *http.Request) {
 
 type ruleBody struct {
 	InstrumentID string   `json:"instrument_id"`
-	DropPct      float64  `json:"drop_pct"`
+	Direction    string   `json:"direction"`
+	Mode         string   `json:"mode"`
+	Pct          float64  `json:"pct"`
 	Baseline     string   `json:"baseline"`
 	RefPrice     *float64 `json:"ref_price"`
 	Enabled      *bool    `json:"enabled"`
 }
 
+func validPrice(p *float64) bool {
+	return p != nil && !math.IsNaN(*p) && *p > 0 && *p <= 1e9
+}
+
+// validate checks the rule and clears fields the chosen kind doesn't use.
 func (b *ruleBody) validate() string {
-	if math.IsNaN(b.DropPct) || b.DropPct < 0.1 || b.DropPct > 50 {
-		return "drop must be between 0.1% and 50%"
+	if b.Direction == "" {
+		b.Direction = "down"
+	}
+	if b.Mode == "" {
+		b.Mode = "percent"
+	}
+	if b.Direction != "down" && b.Direction != "up" {
+		return "direction must be down or up"
+	}
+	switch b.Mode {
+	case "price":
+		if !validPrice(b.RefPrice) {
+			return "enter the target price"
+		}
+		b.Pct, b.Baseline = 0, "fixed"
+		return ""
+	case "percent":
+	default:
+		return "unknown alert type"
+	}
+	if math.IsNaN(b.Pct) || b.Pct < 0.1 || b.Pct > 50 {
+		return "percentage must be between 0.1% and 50%"
 	}
 	switch b.Baseline {
-	case "prev_close", "day_high":
+	case "prev_close":
+		b.RefPrice = nil
+	case "day_high":
+		if b.Direction == "up" {
+			return "a rise can't be measured from today's high"
+		}
 		b.RefPrice = nil
 	case "fixed":
-		if b.RefPrice == nil || math.IsNaN(*b.RefPrice) || *b.RefPrice <= 0 || *b.RefPrice > 1e9 {
-			return "enter the price to measure the drop from"
+		if !validPrice(b.RefPrice) {
+			return "enter the price to measure from"
 		}
 	default:
 		return "unknown baseline"
 	}
 	return ""
+}
+
+func (b *ruleBody) rule(id, userID int64, instrumentID string) store.Rule {
+	return store.Rule{ID: id, UserID: userID, InstrumentID: instrumentID, Direction: b.Direction, Mode: b.Mode,
+		Pct: b.Pct, Baseline: b.Baseline, RefPrice: b.RefPrice, Enabled: b.Enabled == nil || *b.Enabled}
 }
 
 func (s *Server) listRules(w http.ResponseWriter, r *http.Request) {
@@ -356,9 +396,7 @@ func (s *Server) createRule(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	enabled := b.Enabled == nil || *b.Enabled
-	id, err := s.Store.CreateRule(r.Context(), store.Rule{UserID: u.ID, InstrumentID: in.ID, DropPct: b.DropPct,
-		Baseline: b.Baseline, RefPrice: b.RefPrice, Enabled: enabled})
+	id, err := s.Store.CreateRule(r.Context(), b.rule(0, u.ID, in.ID))
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -381,9 +419,7 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	enabled := b.Enabled == nil || *b.Enabled
-	err = s.Store.UpdateRule(r.Context(), store.Rule{ID: id, UserID: userFrom(r.Context()).ID, DropPct: b.DropPct,
-		Baseline: b.Baseline, RefPrice: b.RefPrice, Enabled: enabled})
+	err = s.Store.UpdateRule(r.Context(), b.rule(id, userFrom(r.Context()).ID, ""))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "rule not found")
 		return
@@ -596,6 +632,34 @@ func (s *Server) devPrice(w http.ResponseWriter, r *http.Request) {
 	s.Fake.SetChange(in.ID, b.ChangePct)
 	s.wakePoller(in.Provider)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// getNews returns recent headlines for one stock. Indices have no news.
+func (s *Server) getNews(w http.ResponseWriter, r *http.Request) {
+	in, err := s.Store.Instrument(r.Context(), r.URL.Query().Get("instrument_id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusBadRequest, "unknown instrument")
+		return
+	} else if err != nil {
+		serverErr(w, err)
+		return
+	}
+	if s.News == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []feed.NewsItem{}, "source": "", "available": false})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	items, err := s.News.For(ctx, in)
+	switch {
+	case errors.Is(err, news.ErrUnsupported):
+		writeJSON(w, http.StatusOK, map[string]any{"items": []feed.NewsItem{}, "source": "", "available": false})
+	case err != nil:
+		slog.Warn("news fetch failed", "instrument", in.ID, "err", err)
+		writeErr(w, http.StatusBadGateway, "couldn't load news right now; try again shortly")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "source": s.News.Source(in), "available": true})
+	}
 }
 
 // --- static frontend ---

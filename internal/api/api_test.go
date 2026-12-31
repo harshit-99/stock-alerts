@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -100,12 +101,12 @@ func TestLoginRateLimit(t *testing.T) {
 func TestCrossSiteBlocked(t *testing.T) {
 	c, _ := setup(t)
 	c.do("POST", "/api/login", `{"username":"harsh","password":"correct-horse-battery"}`)
-	code, _ := c.do("POST", "/api/rules", `{"instrument_id":"US:AAPL","drop_pct":2,"baseline":"prev_close"}`,
+	code, _ := c.do("POST", "/api/rules", `{"instrument_id":"US:AAPL","pct":2,"baseline":"prev_close"}`,
 		"Origin", "https://evil.example")
 	if code != http.StatusForbidden {
 		t.Fatalf("cross-site POST: %d, want 403", code)
 	}
-	code, _ = c.do("POST", "/api/rules", `{"instrument_id":"US:AAPL","drop_pct":2,"baseline":"prev_close"}`,
+	code, _ = c.do("POST", "/api/rules", `{"instrument_id":"US:AAPL","pct":2,"baseline":"prev_close"}`,
 		"Origin", c.srv.URL)
 	if code != http.StatusCreated {
 		t.Fatalf("same-origin POST: %d, want 201", code)
@@ -128,16 +129,20 @@ func TestWatchlistAndRules(t *testing.T) {
 	}
 
 	bad := []string{
-		`{"instrument_id":"US:TSLA","drop_pct":0,"baseline":"prev_close"}`,
-		`{"instrument_id":"US:TSLA","drop_pct":2,"baseline":"fixed"}`,
-		`{"instrument_id":"US:TSLA","drop_pct":2,"baseline":"weird"}`,
+		`{"instrument_id":"US:TSLA","pct":0,"baseline":"prev_close"}`,
+		`{"instrument_id":"US:TSLA","pct":2,"baseline":"fixed"}`,
+		`{"instrument_id":"US:TSLA","pct":2,"baseline":"weird"}`,
+		`{"instrument_id":"US:TSLA","direction":"up","pct":2,"baseline":"day_high"}`,
+		`{"instrument_id":"US:TSLA","direction":"sideways","pct":2,"baseline":"prev_close"}`,
+		`{"instrument_id":"US:TSLA","mode":"price","direction":"up"}`,
+		`{"instrument_id":"US:TSLA","mode":"price","direction":"up","ref_price":-5}`,
 	}
 	for _, b := range bad {
 		if code, _ := c.do("POST", "/api/rules", b); code != 400 {
 			t.Errorf("%s: %d, want 400", b, code)
 		}
 	}
-	code, body := c.do("POST", "/api/rules", `{"instrument_id":"US:TSLA","drop_pct":4,"baseline":"fixed","ref_price":300}`)
+	code, body := c.do("POST", "/api/rules", `{"instrument_id":"US:TSLA","pct":4,"baseline":"fixed","ref_price":300}`)
 	if code != 201 {
 		t.Fatalf("create rule: %d %v", code, body)
 	}
@@ -149,7 +154,7 @@ func TestWatchlistAndRules(t *testing.T) {
 		t.Fatalf("dashboard items %d, want 2", len(items))
 	}
 
-	if code, _ := c.do("PUT", "/api/rules/"+itoa(id), `{"drop_pct":5,"baseline":"prev_close","enabled":false}`); code != 204 {
+	if code, _ := c.do("PUT", "/api/rules/"+itoa(id), `{"pct":5,"baseline":"prev_close","enabled":false}`); code != 204 {
 		t.Fatalf("update: %d", code)
 	}
 	var version, enabled int
@@ -167,16 +172,59 @@ func TestWatchlistAndRules(t *testing.T) {
 	}
 }
 
+func TestRiseAndTargetRules(t *testing.T) {
+	c, st := setup(t)
+	c.do("POST", "/api/login", `{"username":"harsh","password":"correct-horse-battery"}`)
+	if code, body := c.do("POST", "/api/rules", `{"instrument_id":"US:NVDA","direction":"up","pct":5,"baseline":"prev_close"}`); code != 201 {
+		t.Fatalf("rise rule: %d %v", code, body)
+	}
+	// A target ignores any percentage or baseline sent with it.
+	if code, body := c.do("POST", "/api/rules", `{"instrument_id":"US:NVDA","direction":"down","mode":"price","ref_price":120,"pct":9,"baseline":"day_high"}`); code != 201 {
+		t.Fatalf("target rule: %d %v", code, body)
+	}
+	rows, err := st.DB.Query(`SELECT direction, mode, drop_pct, baseline, COALESCE(ref_price, 0) FROM rules WHERE instrument_id = 'US:NVDA' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var dir, mode, base string
+		var pct, ref float64
+		rows.Scan(&dir, &mode, &pct, &base, &ref)
+		got = append(got, dir+" "+mode+" "+strconv.FormatFloat(pct, 'f', -1, 64)+" "+base+" "+strconv.FormatFloat(ref, 'f', -1, 64))
+	}
+	want := []string{"up percent 5 prev_close 0", "down price 0 fixed 120"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("stored %v, want %v", got, want)
+	}
+}
+
+func TestNewsEndpoint(t *testing.T) {
+	c, _ := setup(t)
+	if code, _ := c.do("GET", "/api/news?instrument_id=US:AAPL", ""); code != http.StatusUnauthorized {
+		t.Fatalf("news without login: %d", code)
+	}
+	c.do("POST", "/api/login", `{"username":"harsh","password":"correct-horse-battery"}`)
+	if code, _ := c.do("GET", "/api/news?instrument_id=NOT|REAL", ""); code != 400 {
+		t.Fatalf("unknown instrument: %d", code)
+	}
+	code, body := c.do("GET", "/api/news?instrument_id="+url.QueryEscape("NSE_INDEX|Nifty 50"), "")
+	if code != 200 || body["available"] != false {
+		t.Fatalf("index news: %d %v", code, body)
+	}
+}
+
 func TestOtherUsersRulesAreHidden(t *testing.T) {
 	c, st := setup(t)
 	ctx := context.Background()
 	other, _ := auth.New(st, false, false).CreateUser(ctx, "someone", "another-long-password")
-	id, _ := st.CreateRule(ctx, store.Rule{UserID: other, InstrumentID: "US:AAPL", DropPct: 1, Baseline: "prev_close", Enabled: true})
+	id, _ := st.CreateRule(ctx, store.Rule{UserID: other, InstrumentID: "US:AAPL", Pct: 1, Baseline: "prev_close", Enabled: true})
 	c.do("POST", "/api/login", `{"username":"harsh","password":"correct-horse-battery"}`)
 	if code, _ := c.do("DELETE", "/api/rules/"+itoa(int(id)), ""); code != 404 {
 		t.Fatalf("deleting another user's rule: %d, want 404", code)
 	}
-	if code, _ := c.do("PUT", "/api/rules/"+itoa(int(id)), `{"drop_pct":5,"baseline":"prev_close"}`); code != 404 {
+	if code, _ := c.do("PUT", "/api/rules/"+itoa(int(id)), `{"pct":5,"baseline":"prev_close"}`); code != 404 {
 		t.Fatalf("editing another user's rule: %d, want 404", code)
 	}
 }
